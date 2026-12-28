@@ -11,6 +11,7 @@ export interface Conversation {
   title: string;
   source: "chatgpt" | "claude" | "generic" | "pasted";
   model?: string;
+  topics?: string[];
   createdAt?: number;
   updatedAt?: number;
   messages: Message[];
@@ -36,7 +37,7 @@ function safeString(v: unknown): string {
         }
         return "";
       })
-      .filter(Boolean)
+      .filter((s) => s.trim().length > 0)
       .join("\n");
   }
   if (typeof v === "object") {
@@ -47,17 +48,96 @@ function safeString(v: unknown): string {
   return "";
 }
 
-function normalizeRole(r: unknown): Role {
-  const s = String(r ?? "").toLowerCase();
-  if (s === "user" || s === "human") return "user";
-  if (s === "assistant" || s === "ai" || s === "model") return "assistant";
+export function normalizeRole(r: unknown): Role {
+  const s = String(r ?? "").trim().toLowerCase();
+  if (s === "user" || s === "human" || s === "you") return "user";
+  if (
+    s === "assistant" ||
+    s === "ai" ||
+    s === "model" ||
+    s === "chatgpt" ||
+    s === "claude" ||
+    s === "gpt"
+  ) {
+    return "assistant";
+  }
   if (s === "system") return "system";
   return "tool";
 }
 
-/**
- * ChatGPT export format: array of conversations with `mapping` graph.
- */
+function parseIsoTimestamp(v: unknown): number | undefined {
+  if (typeof v !== "string" || !v.trim()) return undefined;
+  const parsed = Date.parse(v);
+  return Number.isNaN(parsed) ? undefined : parsed;
+}
+
+type ChatGptMapNode = {
+  message?: Record<string, unknown>;
+  parent?: string | null;
+  children?: string[];
+};
+
+function selectChatGptBranch(
+  mapping: Record<string, ChatGptMapNode>,
+  currentNodeId: unknown,
+): ChatGptMapNode[] {
+  if (
+    typeof currentNodeId === "string" &&
+    Object.prototype.hasOwnProperty.call(mapping, currentNodeId)
+  ) {
+    const chain: ChatGptMapNode[] = [];
+    const seen = new Set<string>();
+    let cursorId: string | null | undefined = currentNodeId;
+    while (
+      typeof cursorId === "string" &&
+      !seen.has(cursorId) &&
+      Object.prototype.hasOwnProperty.call(mapping, cursorId)
+    ) {
+      seen.add(cursorId);
+      const node: ChatGptMapNode | undefined = mapping[cursorId];
+      if (!node || typeof node !== "object") break;
+      chain.push(node);
+      cursorId = node.parent;
+    }
+    chain.reverse();
+    return chain;
+  }
+
+  const rootEntry = Object.entries(mapping).find(
+    ([, node]) =>
+      node &&
+      typeof node === "object" &&
+      (!node.parent || !Object.prototype.hasOwnProperty.call(mapping, node.parent)),
+  );
+  if (!rootEntry) return [];
+
+  const chain: ChatGptMapNode[] = [];
+  const seen = new Set<string>([rootEntry[0]]);
+  let cursor: ChatGptMapNode | undefined = rootEntry[1];
+
+  while (cursor) {
+    chain.push(cursor);
+    const childIds: string[] = Array.isArray(cursor.children) ? cursor.children : [];
+    let nextId: string | undefined;
+    for (let i = childIds.length - 1; i >= 0; i--) {
+      const candidate = childIds[i];
+      if (
+        typeof candidate === "string" &&
+        !seen.has(candidate) &&
+        Object.prototype.hasOwnProperty.call(mapping, candidate)
+      ) {
+        nextId = candidate;
+        break;
+      }
+    }
+    if (!nextId) break;
+    seen.add(nextId);
+    cursor = mapping[nextId];
+  }
+
+  return chain;
+}
+
 function parseChatGPT(data: unknown): Conversation[] {
   const arr = Array.isArray(data) ? data : [data];
   const out: Conversation[] = [];
@@ -65,53 +145,29 @@ function parseChatGPT(data: unknown): Conversation[] {
   for (const convo of arr) {
     if (!convo || typeof convo !== "object") continue;
     const c = convo as Record<string, unknown>;
-    const mapping = c.mapping as
-      | Record<string, { message?: Record<string, unknown>; parent?: string; children?: string[] }>
-      | undefined;
+    const mapping = c.mapping as Record<string, ChatGptMapNode> | undefined;
     if (!mapping || typeof mapping !== "object") continue;
 
-    type MapNode = {
-      message?: Record<string, unknown>;
-      parent?: string;
-      children?: string[];
-    };
-
-    // Walk the tree from the root following the first child each time.
-    const root: MapNode | undefined = Object.values(mapping).find(
-      (n) => !n.parent,
-    );
-    if (!root) continue;
-
+    const branch = selectChatGptBranch(mapping, c.current_node);
     const messages: Message[] = [];
-    let cursor: MapNode | undefined = root;
-    const seen = new Set<string>();
 
-    while (cursor) {
-      const msg = cursor.message as Record<string, unknown> | undefined;
-      if (msg) {
-        const author = msg.author as Record<string, unknown> | undefined;
-        const role = normalizeRole(author?.role);
-        const content = msg.content as Record<string, unknown> | undefined;
-        const text = safeString(content?.parts ?? content);
-        if (text.trim() && role !== "tool") {
-          messages.push({
-            role,
-            content: text,
-            createdAt:
-              typeof msg.create_time === "number"
-                ? msg.create_time * 1000
-                : undefined,
-          });
-        }
+    for (const node of branch) {
+      const msg = node.message as Record<string, unknown> | undefined;
+      if (!msg) continue;
+      const author = msg.author as Record<string, unknown> | undefined;
+      const role = normalizeRole(author?.role);
+      const content = msg.content as Record<string, unknown> | undefined;
+      const text = safeString(content?.parts ?? content);
+      if (text.trim() && role !== "tool") {
+        messages.push({
+          role,
+          content: text,
+          createdAt:
+            typeof msg.create_time === "number"
+              ? msg.create_time * 1000
+              : undefined,
+        });
       }
-
-      const childIds: string[] = cursor.children ?? [];
-      const next: string | undefined = childIds.find(
-        (id: string) => !seen.has(id),
-      );
-      if (!next) break;
-      seen.add(next);
-      cursor = mapping[next];
     }
 
     if (messages.length === 0) continue;
@@ -134,19 +190,18 @@ function parseChatGPT(data: unknown): Conversation[] {
   return out;
 }
 
-/**
- * Claude export format: { conversations: [{ name, chat_messages: [...] }] }
- * or array of conversations directly.
- */
-function parseClaude(data: unknown): Conversation[] {
-  const root = data as Record<string, unknown>;
+function parseClaude(data: unknown, warnings: string[]): Conversation[] {
+  const root = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
   const list: unknown[] = Array.isArray(data)
-    ? (data as unknown[])
+    ? data
     : Array.isArray(root.conversations)
-      ? (root.conversations as unknown[])
-      : [];
+      ? root.conversations
+      : Array.isArray(root.chat_messages) || Array.isArray(root.messages)
+        ? [data]
+        : [];
 
   const out: Conversation[] = [];
+  let skippedMessages = 0;
 
   for (const item of list) {
     if (!item || typeof item !== "object") continue;
@@ -156,20 +211,26 @@ function parseClaude(data: unknown): Conversation[] {
 
     const messages: Message[] = [];
     for (const m of rawMessages) {
-      if (!m || typeof m !== "object") continue;
+      if (!m || typeof m !== "object") {
+        skippedMessages++;
+        continue;
+      }
       const obj = m as Record<string, unknown>;
       const role = normalizeRole(obj.sender ?? obj.role);
-      const text = safeString(obj.text ?? obj.content);
-      if (!text.trim()) continue;
-      const created =
-        typeof obj.created_at === "string" ? Date.parse(obj.created_at) : undefined;
-      messages.push({ role, content: text, createdAt: created });
+      const primaryText = safeString(obj.text);
+      const text = primaryText.trim() ? primaryText : safeString(obj.content);
+      if (!text.trim()) {
+        skippedMessages++;
+        continue;
+      }
+      messages.push({
+        role,
+        content: text,
+        createdAt: parseIsoTimestamp(obj.created_at),
+      });
     }
 
     if (messages.length === 0) continue;
-
-    const created = typeof c.created_at === "string" ? Date.parse(c.created_at) : undefined;
-    const updated = typeof c.updated_at === "string" ? Date.parse(c.updated_at) : undefined;
 
     out.push({
       id: String(c.uuid ?? c.id ?? cryptoRandomId()),
@@ -177,18 +238,19 @@ function parseClaude(data: unknown): Conversation[] {
         String(c.name || c.title || "Untitled conversation").trim() ||
         "Untitled conversation",
       source: "claude",
-      createdAt: created,
-      updatedAt: updated,
+      createdAt: parseIsoTimestamp(c.created_at),
+      updatedAt: parseIsoTimestamp(c.updated_at),
       messages,
     });
+  }
+
+  if (skippedMessages > 0) {
+    warnings.push(`Skipped ${skippedMessages} empty message(s).`);
   }
 
   return out;
 }
 
-/**
- * Generic format: { title, messages: [{ role, content }] }
- */
 function parseGeneric(data: unknown): Conversation[] {
   const list = Array.isArray(data) ? data : [data];
   const out: Conversation[] = [];
@@ -204,7 +266,8 @@ function parseGeneric(data: unknown): Conversation[] {
       if (!m || typeof m !== "object") continue;
       const obj = m as Record<string, unknown>;
       const role = normalizeRole(obj.role ?? obj.sender);
-      const text = safeString(obj.content ?? obj.text);
+      const primaryText = safeString(obj.content);
+      const text = primaryText.trim() ? primaryText : safeString(obj.text);
       if (!text.trim()) continue;
       messages.push({ role, content: text });
     }
@@ -239,28 +302,41 @@ export function parseExport(raw: string): ParseResult {
     return { conversations: [], detectedFormat: "unknown", warnings };
   }
 
-  // ChatGPT detection
   const sample = Array.isArray(data) ? data[0] : data;
   if (sample && typeof sample === "object" && "mapping" in (sample as object)) {
     const conversations = parseChatGPT(data);
+    if (conversations.length === 0) {
+      warnings.push("Detected ChatGPT export format, but no conversations contained messages.");
+    }
     return { conversations, detectedFormat: "chatgpt", warnings };
   }
 
-  // Claude detection
   const claudeCheck =
-    sample && typeof sample === "object" &&
+    sample &&
+    typeof sample === "object" &&
     ("chat_messages" in (sample as object) || "uuid" in (sample as object));
   const claudeWrapper =
-    !Array.isArray(data) && data && typeof data === "object" &&
+    !Array.isArray(data) &&
+    data !== null &&
+    typeof data === "object" &&
     Array.isArray((data as Record<string, unknown>).conversations);
   if (claudeCheck || claudeWrapper) {
-    const conversations = parseClaude(data);
+    const conversations = parseClaude(data, warnings);
+    if (conversations.length === 0) {
+      warnings.push("Detected Claude export format, but no conversations contained messages.");
+    }
     return { conversations, detectedFormat: "claude", warnings };
   }
 
-  // Generic
+  const genericCheck =
+    sample &&
+    typeof sample === "object" &&
+    Array.isArray((sample as Record<string, unknown>).messages);
   const generic = parseGeneric(data);
-  if (generic.length) {
+  if (generic.length || genericCheck) {
+    if (generic.length === 0) {
+      warnings.push("Detected generic conversation format, but no conversations contained messages.");
+    }
     return { conversations: generic, detectedFormat: "generic", warnings };
   }
 
@@ -269,21 +345,22 @@ export function parseExport(raw: string): ParseResult {
 }
 
 export function parsePastedConversation(text: string, title?: string): Conversation {
-  // Parse a transcript of "User:" / "Assistant:" lines.
   const lines = text.split(/\r?\n/);
   const messages: Message[] = [];
   let role: Role | null = null;
   let buf: string[] = [];
 
   const flush = () => {
-    if (role && buf.length) {
+    if (buf.length) {
       const content = buf.join("\n").trim();
-      if (content) messages.push({ role, content });
+      if (content) {
+        messages.push({ role: role ?? "user", content });
+      }
     }
     buf = [];
   };
 
-  const roleRegex = /^(user|you|human|assistant|ai|chatgpt|claude|gpt|model|system)\s*[:>-]\s*/i;
+  const roleRegex = /^(user|you|human|assistant|ai|chatgpt|claude|gpt|model|system)\s*[:>]\s*/i;
 
   for (const line of lines) {
     const m = line.match(roleRegex);
@@ -296,10 +373,6 @@ export function parsePastedConversation(text: string, title?: string): Conversat
     }
   }
   flush();
-
-  if (messages.length === 0 && text.trim()) {
-    messages.push({ role: "user", content: text.trim() });
-  }
 
   return {
     id: cryptoRandomId(),

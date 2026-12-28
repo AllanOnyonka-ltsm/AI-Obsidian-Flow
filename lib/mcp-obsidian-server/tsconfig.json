@@ -8,7 +8,7 @@
     "types": ["node"],
     "allowImportingTsExtensions": true
   },
-  "include": ["src", "build.mjs"],
+  "include": ["src", "test", "build.mjs"],
   "references": [
     {
       "path": "../obsidian-core"

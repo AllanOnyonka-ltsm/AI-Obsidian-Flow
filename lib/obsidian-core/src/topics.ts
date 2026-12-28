@@ -12,32 +12,29 @@ const STOP_WORDS = new Set([
   "didn't","don't","doesn't","isn't","aren't","wasn't","weren't","won't","wouldn't",
   "use","using","used","get","got","make","made","need","want","know","think","sure",
   "really","actually","kind","stuff","thing","things","way","ways","ok","okay","yeah",
-  "let","lets","let's","also","still","yet","because","while","about","over","under",
-  "between","through","into","onto","without","within","across","upon","off","again",
-  "back","here","ago","now","up","down","out","in","so","too","up","down","then",
+  "let","lets","let's","still","yet","because","while","about","over","under",
+  "between","through","onto","without","within","across","upon","off","again",
+  "back","here","ago","now","up","down","out","so","too",
   "before","after","good","great","bad","better","best","help","please","thanks",
-  "thank","hello","hi","hey","right","wrong","true","false","does","did","done",
-  "going","go","goes","went","gone","get","gets","getting","got","said","say","says",
+  "thank","hello","hi","hey","right","wrong","true","false",
+  "going","go","goes","went","gone","gets","getting","said","say","says",
   "saying","tell","tells","told","ask","asks","asked","find","found","look","looks",
   "looked","looking","seem","seems","seemed","seen","see","saw",
-  "i'm","i'd","i'll","i've","you'd","you'll","you've","we'd","we'll","we've",
+  "i'd","you'd","you'll","you've","we'd","we'll",
   "they'd","they'll","they've","that's","there's","here's","what's",
 ]);
 
 function tokenize(text: string): string[] {
   return text
     .toLowerCase()
-    .replace(/```[\s\S]*?```/g, " ") // strip code blocks
-    .replace(/`[^`]*`/g, " ") // strip inline code
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`[^`]*`/g, " ")
     .replace(/[^a-z0-9'\-\s]/g, " ")
     .split(/\s+/)
-    .filter(Boolean);
+    .map((tok) => tok.replace(/^['\-]+|['\-]+$/g, ""))
+    .filter((tok) => /[a-z0-9]/.test(tok));
 }
 
-/**
- * Extract the most representative content keywords for a conversation.
- * Excludes stop words and very short tokens.
- */
 export function extractKeywords(conv: Conversation, max = 8): string[] {
   const text = [conv.title, ...conv.messages.map((m) => m.content)].join("\n");
   const tokens = tokenize(text);
@@ -50,7 +47,6 @@ export function extractKeywords(conv: Conversation, max = 8): string[] {
     counts.set(tok, (counts.get(tok) ?? 0) + 1);
   }
 
-  // Also extract bigrams for richer topics.
   for (let i = 0; i < tokens.length - 1; i++) {
     const a = tokens[i];
     const b = tokens[i + 1];
@@ -59,14 +55,13 @@ export function extractKeywords(conv: Conversation, max = 8): string[] {
     if (STOP_WORDS.has(a) || STOP_WORDS.has(b)) continue;
     if (/^\d+$/.test(a) || /^\d+$/.test(b)) continue;
     const bigram = `${a} ${b}`;
-    counts.set(bigram, (counts.get(bigram) ?? 0) + 2); // weight bigrams higher
+    counts.set(bigram, (counts.get(bigram) ?? 0) + 2);
   }
 
   return [...counts.entries()]
     .sort((a, b) => b[1] - a[1])
     .slice(0, max * 3)
     .map(([k]) => k)
-    // dedupe overlapping unigrams that are already part of a higher-ranked bigram
     .reduce<string[]>((acc, term) => {
       if (acc.length >= max) return acc;
       const isSubsumed = acc.some(
@@ -82,7 +77,8 @@ export function extractKeywords(conv: Conversation, max = 8): string[] {
 export function toTitleCase(s: string): string {
   return s
     .split(/[\s\-]+/)
-    .map((w) => (w.length ? w[0]!.toUpperCase() + w.slice(1) : ""))
+    .filter(Boolean)
+    .map((w) => w[0]!.toUpperCase() + w.slice(1))
     .join(" ");
 }
 
@@ -91,7 +87,39 @@ export function toTag(s: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9\s\-]/g, "")
     .trim()
-    .replace(/\s+/g, "-");
+    .replace(/\s+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+export function sanitizeTopic(raw: string): string {
+  const cleaned = raw
+    .replace(/[#^\[\]|\\\/:?"<>*\x00-\x1f]/g, " ")
+    .split(/\s+/)
+    .map((part) => part.replace(/^[.\-']+|[.\-']+$/g, ""))
+    .filter(Boolean)
+    .join(" ");
+  if (!cleaned || !/[a-zA-Z0-9]/.test(cleaned)) {
+    return "";
+  }
+  const truncated = cleaned.length > 80 ? cleaned.slice(0, 80).trim() : cleaned;
+  if (!toTag(truncated) || !toTitleCase(truncated).trim()) {
+    return "";
+  }
+  return truncated;
+}
+
+export function sanitizeTopics(topics: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of topics) {
+    const cleaned = sanitizeTopic(raw);
+    if (!cleaned) continue;
+    const key = toTag(cleaned);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(cleaned);
+  }
+  return out;
 }
 
 export interface TopicGraph {
@@ -99,10 +127,6 @@ export interface TopicGraph {
   links: { source: string; target: string }[];
 }
 
-/**
- * Build a graph mapping conversations <-> topics so the user gets a real
- * preview of what the Obsidian graph will look like.
- */
 export function buildTopicGraph(
   enriched: { conv: Conversation; topics: string[] }[],
 ): TopicGraph {
@@ -118,14 +142,17 @@ export function buildTopicGraph(
       weight: conv.messages.length,
     });
     for (const topic of topics) {
-      const topicId = `topic:${toTag(topic)}`;
+      const tag = toTag(topic);
+      const label = toTitleCase(topic).trim();
+      if (!tag || !label) continue;
+      const topicId = `topic:${tag}`;
       const existing = nodes.get(topicId);
       if (existing) {
         existing.weight += 1;
       } else {
         nodes.set(topicId, {
           id: topicId,
-          label: toTitleCase(topic),
+          label,
           type: "topic",
           weight: 1,
         });

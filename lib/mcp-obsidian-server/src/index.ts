@@ -152,14 +152,14 @@ const tools = [
   {
     name: "regenerate_vault",
     description:
-      "Rebuild every note, topic note, and the index from saved state. " +
-      "Use this after the user changes export preferences via update_options.",
+      "Rebuild every unmodified note, topic note, and the index from saved state. " +
+      "Files edited in Obsidian or not created by this server are left untouched.",
     inputSchema: { type: "object", properties: {} },
   },
   {
     name: "update_options",
     description:
-      "Change how notes are formatted (folder names, topic count, etc.) and regenerate the vault.",
+      "Change how notes are formatted (vault-relative folder names, topic count, etc.) and regenerate unmodified notes.",
     inputSchema: {
       type: "object",
       properties: {
@@ -199,6 +199,12 @@ function err(text: string): CallToolResult {
   return { isError: true, content: [{ type: "text", text }] };
 }
 
+function formatSkipped(skipped: string[]): string {
+  return skipped.length
+    ? `\nSkipped modified or pre-existing files: ${skipped.join(", ")}`
+    : "";
+}
+
 server.setRequestHandler(CallToolRequestSchema, async (req) => {
   const { name, arguments: args = {} } = req.params;
   try {
@@ -218,19 +224,22 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
         return ok(
           `Saved to ${result.vaultPath}\nTopics: ${
             result.topics.length ? result.topics.join(", ") : "(none extracted)"
-          }`,
+          }${formatSkipped(result.skipped)}`,
         );
       }
       case "append_to_brainstorm": {
         const parsed = z
           .object({
-            filename: z.string(),
+            filename: z.string().min(1),
             messages: z.array(messageSchema).min(1),
           })
           .parse(args);
-        const result = await vault.appendToConversation(parsed.filename, parsed.messages);
+        const result = await vault.appendToConversation(
+          parsed.filename,
+          parsed.messages,
+        );
         return ok(
-          `Appended ${parsed.messages.length} message(s) to "${result.filename}". Total messages: ${result.messageCount}.`,
+          `Appended ${parsed.messages.length} message(s) to "${result.filename}". Total messages: ${result.messageCount}.${formatSkipped(result.skipped)}`,
         );
       }
       case "list_brainstorms": {
@@ -256,7 +265,10 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
             limit: z.number().int().positive().optional(),
           })
           .parse(args);
-        const matches = await vault.searchConversations(parsed.query, parsed.limit ?? 10);
+        const matches = await vault.searchConversations(
+          parsed.query,
+          parsed.limit ?? 10,
+        );
         if (!matches.length) return ok(`No matches for "${parsed.query}".`);
         const out = matches
           .map(
@@ -269,28 +281,27 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
         return ok(out);
       }
       case "read_brainstorm": {
-        const parsed = z.object({ filename: z.string() }).parse(args);
+        const parsed = z.object({ filename: z.string().min(1) }).parse(args);
         const md = await vault.readConversation(parsed.filename);
         return ok(md);
       }
       case "list_topics": {
         const list = await vault.listTopics();
         if (!list.length) return ok("No topics yet.");
-        const out = list
-          .map((t) => `- ${t.topic} (${t.count})`)
-          .join("\n");
+        const out = list.map((t) => `- ${t.topic} (${t.count})`).join("\n");
         return ok(out);
       }
       case "regenerate_vault": {
-        const state = await vault.loadState();
-        const r = await vault.regenerate(state);
-        return ok(`Regenerated ${r.written} files in vault.`);
+        const r = await vault.regenerate();
+        return ok(
+          `Regenerated ${r.written} files in vault.${formatSkipped(r.skipped)}`,
+        );
       }
       case "update_options": {
         const parsed = z
           .object({
-            folder: z.string().optional(),
-            topicFolder: z.string().optional(),
+            folder: z.string().min(1).optional(),
+            topicFolder: z.string().min(1).optional(),
             maxTopicsPerConversation: z.number().int().positive().optional(),
             includeTopicNotes: z.boolean().optional(),
             includeMOC: z.boolean().optional(),
@@ -298,8 +309,10 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
             collapseAssistantHeaders: z.boolean().optional(),
           })
           .parse(args);
-        const opts = await vault.updateOptions(parsed);
-        return ok(`Updated options:\n${JSON.stringify(opts, null, 2)}`);
+        const { options, skipped } = await vault.updateOptions(parsed);
+        return ok(
+          `Updated options:\n${JSON.stringify(options, null, 2)}${formatSkipped(skipped)}`,
+        );
       }
       default:
         return err(`Unknown tool: ${name}`);

@@ -8,9 +8,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 interface Props {
   onLoadJson: (raw: string, source: string) => void;
   onLoadPasted: (text: string, title: string) => void;
+  onError: (message: string) => void;
 }
 
-export function Uploader({ onLoadJson, onLoadPasted }: Props) {
+export function Uploader({ onLoadJson, onLoadPasted, onError }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [pasted, setPasted] = useState("");
@@ -18,10 +19,18 @@ export function Uploader({ onLoadJson, onLoadPasted }: Props) {
 
   const handleFile = useCallback(
     async (file: File) => {
-      const text = await file.text();
-      onLoadJson(text, file.name);
+      try {
+        const text = await file.text();
+        onLoadJson(text, file.name);
+      } catch (err) {
+        const detail =
+          err instanceof Error && err.message
+            ? err.message
+            : "Unable to read the selected file.";
+        onError(`Could not read "${file.name}": ${detail}`);
+      }
     },
-    [onLoadJson],
+    [onLoadJson, onError],
   );
 
   const onDrop = useCallback(

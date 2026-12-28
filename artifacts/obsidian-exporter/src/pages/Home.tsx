@@ -104,6 +104,14 @@ export default function Home() {
     });
   }
 
+  function handleUploadError(message: string) {
+    toast({
+      title: "Could not read file",
+      description: message,
+      variant: "destructive",
+    });
+  }
+
   async function handleLoadSample() {
     try {
       setBusy(true);
@@ -213,7 +221,6 @@ export default function Home() {
       </header>
 
       <main className="max-w-7xl mx-auto px-6 py-8 space-y-8">
-        {/* Hero */}
         <section className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-6 items-start">
           <div>
             <h2 className="text-3xl md:text-4xl font-bold tracking-tight">
@@ -246,12 +253,12 @@ export default function Home() {
               <Uploader
                 onLoadJson={handleLoadJson}
                 onLoadPasted={handleLoadPasted}
+                onError={handleUploadError}
               />
             </CardContent>
           </Card>
         </section>
 
-        {/* Stats / status bar */}
         {conversations.length > 0 && (
           <section className="rounded-xl border border-card-border bg-card p-4 flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-6">
@@ -285,7 +292,6 @@ export default function Home() {
           </section>
         )}
 
-        {/* Body */}
         <section className="grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-6 items-start">
           <Card className="border-card-border">
             <CardHeader>

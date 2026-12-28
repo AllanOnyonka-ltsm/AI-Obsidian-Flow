@@ -3590,49 +3590,49 @@ var require_fast_uri = __commonJS({
       schemelessOptions.skipEscape = true;
       return serialize(resolved, schemelessOptions);
     }
-    function resolveComponent(base, relative, options, skipNormalization) {
+    function resolveComponent(base, relative2, options, skipNormalization) {
       const target = {};
       if (!skipNormalization) {
         base = parse3(serialize(base, options), options);
-        relative = parse3(serialize(relative, options), options);
+        relative2 = parse3(serialize(relative2, options), options);
       }
       options = options || {};
-      if (!options.tolerant && relative.scheme) {
-        target.scheme = relative.scheme;
-        target.userinfo = relative.userinfo;
-        target.host = relative.host;
-        target.port = relative.port;
-        target.path = removeDotSegments(relative.path || "");
-        target.query = relative.query;
+      if (!options.tolerant && relative2.scheme) {
+        target.scheme = relative2.scheme;
+        target.userinfo = relative2.userinfo;
+        target.host = relative2.host;
+        target.port = relative2.port;
+        target.path = removeDotSegments(relative2.path || "");
+        target.query = relative2.query;
       } else {
-        if (relative.userinfo !== void 0 || relative.host !== void 0 || relative.port !== void 0) {
-          target.userinfo = relative.userinfo;
-          target.host = relative.host;
-          target.port = relative.port;
-          target.path = removeDotSegments(relative.path || "");
-          target.query = relative.query;
+        if (relative2.userinfo !== void 0 || relative2.host !== void 0 || relative2.port !== void 0) {
+          target.userinfo = relative2.userinfo;
+          target.host = relative2.host;
+          target.port = relative2.port;
+          target.path = removeDotSegments(relative2.path || "");
+          target.query = relative2.query;
         } else {
-          if (!relative.path) {
+          if (!relative2.path) {
             target.path = base.path;
-            if (relative.query !== void 0) {
-              target.query = relative.query;
+            if (relative2.query !== void 0) {
+              target.query = relative2.query;
             } else {
               target.query = base.query;
             }
           } else {
-            if (relative.path[0] === "/") {
-              target.path = removeDotSegments(relative.path);
+            if (relative2.path[0] === "/") {
+              target.path = removeDotSegments(relative2.path);
             } else {
               if ((base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0) && !base.path) {
-                target.path = "/" + relative.path;
+                target.path = "/" + relative2.path;
               } else if (!base.path) {
-                target.path = relative.path;
+                target.path = relative2.path;
               } else {
-                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative.path;
+                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative2.path;
               }
               target.path = removeDotSegments(target.path);
             }
-            target.query = relative.query;
+            target.query = relative2.query;
           }
           target.userinfo = base.userinfo;
           target.host = base.host;
@@ -3640,7 +3640,7 @@ var require_fast_uri = __commonJS({
         }
         target.scheme = base.scheme;
       }
-      target.fragment = relative.fragment;
+      target.fragment = relative2.fragment;
       return target;
     }
     function equal(uriA, uriB, options) {
@@ -17927,8 +17927,9 @@ var StdioServerTransport = class {
 import { resolve as resolve2 } from "node:path";
 
 // src/vault.ts
+import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
-import { join } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 // ../obsidian-core/src/topics.ts
 var STOP_WORDS = /* @__PURE__ */ new Set([
@@ -18066,7 +18067,6 @@ var STOP_WORDS = /* @__PURE__ */ new Set([
   "let",
   "lets",
   "let's",
-  "also",
   "still",
   "yet",
   "because",
@@ -18076,7 +18076,6 @@ var STOP_WORDS = /* @__PURE__ */ new Set([
   "under",
   "between",
   "through",
-  "into",
   "onto",
   "without",
   "within",
@@ -18091,12 +18090,8 @@ var STOP_WORDS = /* @__PURE__ */ new Set([
   "up",
   "down",
   "out",
-  "in",
   "so",
   "too",
-  "up",
-  "down",
-  "then",
   "before",
   "after",
   "good",
@@ -18115,18 +18110,13 @@ var STOP_WORDS = /* @__PURE__ */ new Set([
   "wrong",
   "true",
   "false",
-  "does",
-  "did",
-  "done",
   "going",
   "go",
   "goes",
   "went",
   "gone",
-  "get",
   "gets",
   "getting",
-  "got",
   "said",
   "say",
   "says",
@@ -18149,16 +18139,12 @@ var STOP_WORDS = /* @__PURE__ */ new Set([
   "seen",
   "see",
   "saw",
-  "i'm",
   "i'd",
-  "i'll",
-  "i've",
   "you'd",
   "you'll",
   "you've",
   "we'd",
   "we'll",
-  "we've",
   "they'd",
   "they'll",
   "they've",
@@ -18168,7 +18154,7 @@ var STOP_WORDS = /* @__PURE__ */ new Set([
   "what's"
 ]);
 function tokenize(text) {
-  return text.toLowerCase().replace(/```[\s\S]*?```/g, " ").replace(/`[^`]*`/g, " ").replace(/[^a-z0-9'\-\s]/g, " ").split(/\s+/).filter(Boolean);
+  return text.toLowerCase().replace(/```[\s\S]*?```/g, " ").replace(/`[^`]*`/g, " ").replace(/[^a-z0-9'\-\s]/g, " ").split(/\s+/).map((tok) => tok.replace(/^['\-]+|['\-]+$/g, "")).filter((tok) => /[a-z0-9]/.test(tok));
 }
 function extractKeywords(conv, max = 8) {
   const text = [conv.title, ...conv.messages.map((m) => m.content)].join("\n");
@@ -18200,15 +18186,38 @@ function extractKeywords(conv, max = 8) {
   }, []);
 }
 function toTitleCase(s) {
-  return s.split(/[\s\-]+/).map((w) => w.length ? w[0].toUpperCase() + w.slice(1) : "").join(" ");
+  return s.split(/[\s\-]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
 }
 function toTag(s) {
-  return s.toLowerCase().replace(/[^a-z0-9\s\-]/g, "").trim().replace(/\s+/g, "-");
+  return s.toLowerCase().replace(/[^a-z0-9\s\-]/g, "").trim().replace(/\s+/g, "-").replace(/^-+|-+$/g, "");
+}
+function sanitizeTopic(raw) {
+  const cleaned = raw.replace(/[#^\[\]|\\\/:?"<>*\x00-\x1f]/g, " ").split(/\s+/).map((part) => part.replace(/^[.\-']+|[.\-']+$/g, "")).filter(Boolean).join(" ");
+  if (!cleaned || !/[a-zA-Z0-9]/.test(cleaned)) {
+    return "";
+  }
+  const truncated = cleaned.length > 80 ? cleaned.slice(0, 80).trim() : cleaned;
+  if (!toTag(truncated) || !toTitleCase(truncated).trim()) {
+    return "";
+  }
+  return truncated;
+}
+function sanitizeTopics(topics) {
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const raw of topics) {
+    const cleaned = sanitizeTopic(raw);
+    if (!cleaned) continue;
+    const key = toTag(cleaned);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(cleaned);
+  }
+  return out;
 }
 
 // ../obsidian-core/src/obsidian.ts
 var defaultOptions = {
-  includeBacklinks: true,
   includeTopicNotes: true,
   includeMOC: true,
   folder: "Conversations",
@@ -18222,8 +18231,7 @@ function pad(n) {
   return n.toString().padStart(2, "0");
 }
 function fmtDate(ms) {
-  if (!ms || Number.isNaN(ms)) return (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
-  const d = new Date(ms);
+  const d = ms && !Number.isNaN(ms) ? new Date(ms) : /* @__PURE__ */ new Date();
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 function fmtDateTime(ms) {
@@ -18232,16 +18240,22 @@ function fmtDateTime(ms) {
   return `${fmtDate(ms)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 function sanitizeFilename(name) {
-  const cleaned = name.replace(/[#^\[\]|\\\/:?"<>*]/g, " ").replace(/\s+/g, " ").trim();
+  const cleaned = name.replace(/[#^\[\]|\\\/:?"<>*\x00-\x1f]/g, " ").replace(/\s+/g, " ").trim();
   const truncated = cleaned.length > 80 ? cleaned.slice(0, 80).trim() : cleaned;
   return truncated || "Untitled";
 }
-function escapeYamlString(s) {
-  if (s === "") return '""';
-  if (/[:#&*!|>%@`'"\n\r]/.test(s) || /^[-?]/.test(s)) {
-    return `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+function linkAlias(title) {
+  const cleaned = title.replace(/[\[\]|\r\n]+/g, " ").replace(/\s+/g, " ").trim();
+  return cleaned || "Untitled";
+}
+function formatYamlScalar(value) {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return String(value);
   }
-  return s;
+  if (typeof value === "boolean") {
+    return String(value);
+  }
+  return JSON.stringify(String(value));
 }
 function buildFrontmatter(props) {
   const lines = ["---"];
@@ -18251,10 +18265,10 @@ function buildFrontmatter(props) {
       if (value.length === 0) continue;
       lines.push(`${key}:`);
       for (const v of value) {
-        lines.push(`  - ${escapeYamlString(String(v))}`);
+        lines.push(`  - ${formatYamlScalar(v)}`);
       }
     } else {
-      lines.push(`${key}: ${escapeYamlString(String(value))}`);
+      lines.push(`${key}: ${formatYamlScalar(value)}`);
     }
   }
   lines.push("---", "");
@@ -18272,30 +18286,45 @@ ${msg.content.trim()}
 `;
 }
 function planFilenames(plans) {
-  const used = /* @__PURE__ */ new Map();
+  const used = /* @__PURE__ */ new Set();
   for (const plan of plans) {
     const datePrefix = fmtDate(plan.conv.createdAt ?? plan.conv.updatedAt);
     const base = `${datePrefix} ${sanitizeFilename(plan.conv.title)}`;
-    const count = used.get(base) ?? 0;
-    used.set(base, count + 1);
-    plan.filename = count === 0 ? base : `${base} (${count + 1})`;
+    let candidate = base;
+    let suffix = 2;
+    while (used.has(candidate.toLowerCase())) {
+      candidate = `${base} (${suffix})`;
+      suffix++;
+    }
+    used.add(candidate.toLowerCase());
+    plan.filename = candidate;
   }
 }
 function planConversations(conversations, opts) {
-  const plans = conversations.map((conv) => ({
-    conv,
-    topics: extractKeywords(conv, opts.maxTopicsPerConversation),
-    filename: ""
-  }));
+  const plans = conversations.map((conv) => {
+    const supplied = conv.topics?.length ? sanitizeTopics(conv.topics) : [];
+    const topics = supplied.length ? supplied : extractKeywords(conv, opts.maxTopicsPerConversation);
+    return {
+      conv,
+      topics,
+      filename: ""
+    };
+  });
   planFilenames(plans);
   return plans;
 }
 function buildConversationNote(plan, opts, topicLinkTargets) {
   const { conv, topics } = plan;
   const tags = ["ai-conversation", `source/${conv.source}`];
-  if (conv.model) tags.push(`model/${toTag(conv.model)}`);
-  const linkedTopics = topics.map((t) => `[[${topicLinkTargets.get(toTag(t)) ?? toTitleCase(t)}]]`);
-  const aliasList = topics.slice(0, 3).map((t) => toTitleCase(t));
+  if (conv.model) {
+    const modelTag = toTag(conv.model);
+    if (modelTag) tags.push(`model/${modelTag}`);
+  }
+  const validTopics = topics.filter((t) => Boolean(toTag(t) && toTitleCase(t).trim()));
+  const linkedTopics = validTopics.map(
+    (t) => `[[${topicLinkTargets.get(toTag(t)) ?? sanitizeFilename(toTitleCase(t))}]]`
+  );
+  const aliasList = validTopics.slice(0, 3).map((t) => toTitleCase(t));
   const fm = buildFrontmatter({
     title: conv.title,
     source: conv.source,
@@ -18304,7 +18333,7 @@ function buildConversationNote(plan, opts, topicLinkTargets) {
     updated: fmtDateTime(conv.updatedAt),
     message_count: conv.messages.length,
     aliases: aliasList,
-    tags: [...tags, ...topics.map((t) => `topic/${toTag(t)}`)]
+    tags: [...tags, ...validTopics.map((t) => `topic/${toTag(t)}`)]
   });
   const header = `# ${conv.title}
 `;
@@ -18325,19 +18354,19 @@ ${metaBlock}${topicsBlock}
 ${messagesBlock}
 `;
 }
-function buildTopicNote(topic, conversations, opts) {
+function buildTopicNote(topic, title, conversations, opts) {
   const fm = buildFrontmatter({
-    title: toTitleCase(topic),
+    title,
     type: "topic",
-    aliases: [toTitleCase(topic), topic],
+    aliases: title === topic ? [title] : [title, topic],
     tags: ["topic", `topic/${toTag(topic)}`]
   });
-  const intro = `# ${toTitleCase(topic)}
+  const intro = `# ${title}
 
 A topic that surfaced across ${conversations.length} AI conversation${conversations.length === 1 ? "" : "s"}.
 `;
   const list = conversations.map(
-    (p) => `- [[${opts.folder}/${p.filename}|${p.conv.title}]]${p.conv.createdAt ? `  \xB7 *${fmtDate(p.conv.createdAt)}*` : ""}`
+    (p) => `- [[${opts.folder}/${p.filename}|${linkAlias(p.conv.title)}]]${p.conv.createdAt ? `  \xB7 *${fmtDate(p.conv.createdAt)}*` : ""}`
   ).join("\n");
   return `${fm}${intro}
 ## Conversations
@@ -18372,7 +18401,7 @@ Generated index of **${plans.length}** conversations exported to your vault.
     );
     for (const p of sorted) {
       const dateStr = p.conv.createdAt ? `*${fmtDate(p.conv.createdAt)}* \xB7 ` : "";
-      body += `- ${dateStr}[[${opts.folder}/${p.filename}|${p.conv.title}]]
+      body += `- ${dateStr}[[${opts.folder}/${p.filename}|${linkAlias(p.conv.title)}]]
 `;
     }
   }
@@ -18382,20 +18411,34 @@ Generated index of **${plans.length}** conversations exported to your vault.
 function buildVault(conversations, opts) {
   const plans = planConversations(conversations, opts);
   const topicMap = /* @__PURE__ */ new Map();
+  const usedTopicNames = /* @__PURE__ */ new Set();
   for (const plan of plans) {
     for (const topic of plan.topics) {
       const tag = toTag(topic);
-      const entry = topicMap.get(tag) ?? { topic, plans: [] };
+      const rawTitle = toTitleCase(topic).trim();
+      if (!tag || !rawTitle) continue;
+      let entry = topicMap.get(tag);
+      if (!entry) {
+        const baseName = sanitizeFilename(rawTitle);
+        let filename = baseName;
+        let suffix = 2;
+        while (usedTopicNames.has(filename.toLowerCase())) {
+          filename = `${baseName} (${suffix})`;
+          suffix++;
+        }
+        usedTopicNames.add(filename.toLowerCase());
+        entry = { topic, title: rawTitle, filename, plans: [] };
+        topicMap.set(tag, entry);
+      }
       entry.plans.push(plan);
-      topicMap.set(tag, entry);
     }
   }
   const topicLinkTargets = /* @__PURE__ */ new Map();
-  for (const [tag, { topic }] of topicMap) {
+  for (const [tag, { filename }] of topicMap) {
     if (opts.includeTopicNotes) {
-      topicLinkTargets.set(tag, `${opts.topicFolder}/${toTitleCase(topic)}`);
+      topicLinkTargets.set(tag, `${opts.topicFolder}/${filename}`);
     } else {
-      topicLinkTargets.set(tag, toTitleCase(topic));
+      topicLinkTargets.set(tag, filename);
     }
   }
   const files = [];
@@ -18406,17 +18449,17 @@ function buildVault(conversations, opts) {
     });
   }
   if (opts.includeTopicNotes) {
-    for (const { topic, plans: linked } of topicMap.values()) {
+    for (const { topic, title, filename, plans: linked } of topicMap.values()) {
       if (linked.length === 0) continue;
       files.push({
-        path: `${opts.topicFolder}/${toTitleCase(topic)}.md`,
-        content: buildTopicNote(topic, linked, opts)
+        path: `${opts.topicFolder}/${filename}.md`,
+        content: buildTopicNote(topic, title, linked, opts)
       });
     }
   }
   if (opts.includeMOC && plans.length) {
     files.push({
-      path: `AI Conversations Index.md`,
+      path: "AI Conversations Index.md",
       content: buildMOC(plans, opts)
     });
   }
@@ -18424,156 +18467,393 @@ function buildVault(conversations, opts) {
 }
 
 // src/vault.ts
+var STATE_DIR = ".obsidian-mcp";
 var STATE_FILE = ".obsidian-mcp/state.json";
+function normalizeRelPath(p) {
+  return p.replace(/\\/g, "/");
+}
+function hashContent(content) {
+  return createHash("sha256").update(content, "utf-8").digest("hex");
+}
+async function readFileIfExists(fullPath) {
+  try {
+    return await fs.readFile(fullPath, "utf-8");
+  } catch (error2) {
+    if (error2.code === "ENOENT") {
+      return null;
+    }
+    throw error2;
+  }
+}
+function validateSubfolder(folder, fieldName) {
+  const trimmed = folder.trim();
+  if (!trimmed) {
+    throw new Error(`${fieldName} must not be empty`);
+  }
+  if (isAbsolute(trimmed) || trimmed.startsWith("/") || trimmed.startsWith("\\") || /^[a-zA-Z]:/.test(trimmed)) {
+    throw new Error(`${fieldName} must be a relative path inside the vault`);
+  }
+  const segments = trimmed.split(/[\\/]+/);
+  for (const seg of segments) {
+    if (!seg || seg === "." || seg === "..") {
+      throw new Error(`${fieldName} contains invalid path segment "${seg || "/"}"`);
+    }
+    if (seg === STATE_DIR || seg === ".obsidian") {
+      throw new Error(`${fieldName} cannot target reserved directory "${seg}"`);
+    }
+    if (/[<>:"|?*\x00-\x1f]/.test(seg)) {
+      throw new Error(`${fieldName} contains invalid characters in "${seg}"`);
+    }
+  }
+  return segments.join("/");
+}
+function sanitizeOptions(base, partial2) {
+  if (!partial2) {
+    return { ...base, authorLabels: { ...base.authorLabels } };
+  }
+  const folder = partial2.folder !== void 0 ? validateSubfolder(partial2.folder, "folder") : base.folder;
+  const topicFolder = partial2.topicFolder !== void 0 ? validateSubfolder(partial2.topicFolder, "topicFolder") : base.topicFolder;
+  const maxTopics = partial2.maxTopicsPerConversation !== void 0 ? partial2.maxTopicsPerConversation : base.maxTopicsPerConversation;
+  if (!Number.isInteger(maxTopics) || maxTopics < 1) {
+    throw new Error("maxTopicsPerConversation must be a positive integer");
+  }
+  return {
+    includeTopicNotes: partial2.includeTopicNotes ?? base.includeTopicNotes,
+    includeMOC: partial2.includeMOC ?? base.includeMOC,
+    folder,
+    topicFolder,
+    maxTopicsPerConversation: maxTopics,
+    includeSystemMessages: partial2.includeSystemMessages ?? base.includeSystemMessages,
+    collapseAssistantHeaders: partial2.collapseAssistantHeaders ?? base.collapseAssistantHeaders,
+    authorLabels: partial2.authorLabels ? { ...base.authorLabels, ...partial2.authorLabels } : { ...base.authorLabels }
+  };
+}
+function toConversation(c) {
+  return {
+    id: c.id,
+    title: c.title,
+    source: c.source,
+    model: c.model,
+    topics: c.topics?.length ? c.topics : void 0,
+    createdAt: c.createdAt,
+    updatedAt: c.updatedAt,
+    messages: c.messages
+  };
+}
+function randomId() {
+  return Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+}
+function stripMd(name) {
+  return name.replace(/\.md$/i, "");
+}
 var Vault = class {
   constructor(root) {
     this.root = root;
   }
+  queue = Promise.resolve();
+  runExclusive(fn) {
+    const next = this.queue.then(fn, fn);
+    this.queue = next.then(
+      () => void 0,
+      () => void 0
+    );
+    return next;
+  }
   statePath() {
     return join(this.root, STATE_FILE);
   }
+  resolveVaultPath(candidateRelative) {
+    const trimmed = candidateRelative.trim();
+    if (!trimmed || isAbsolute(trimmed) || trimmed.startsWith("/") || trimmed.startsWith("\\") || /^[a-zA-Z]:/.test(trimmed)) {
+      throw new Error(`Invalid vault-relative path: "${candidateRelative}"`);
+    }
+    const rootPath = resolve(this.root);
+    const resolvedTarget = resolve(rootPath, trimmed);
+    const rel = relative(rootPath, resolvedTarget);
+    if (!rel || rel === "." || rel.startsWith("..") || isAbsolute(rel)) {
+      throw new Error(`Path escapes vault root: "${candidateRelative}"`);
+    }
+    const parts = rel.split(/[\\/]+/);
+    if (parts.includes("..") || parts.includes(".") || parts[0] === STATE_DIR) {
+      throw new Error(`Disallowed vault target path: "${candidateRelative}"`);
+    }
+    return resolvedTarget;
+  }
   async ensure() {
     await fs.mkdir(this.root, { recursive: true });
-    await fs.mkdir(join(this.root, ".obsidian-mcp"), { recursive: true });
+    await fs.mkdir(join(this.root, STATE_DIR), { recursive: true });
   }
   async loadState() {
+    let raw;
     try {
-      const raw = await fs.readFile(this.statePath(), "utf-8");
-      const parsed = JSON.parse(raw);
-      if (parsed && parsed.version === 1 && Array.isArray(parsed.conversations)) {
+      raw = await fs.readFile(this.statePath(), "utf-8");
+    } catch (error2) {
+      if (error2.code === "ENOENT") {
         return {
-          ...parsed,
-          options: { ...defaultOptions, ...parsed.options ?? {} }
+          version: 1,
+          conversations: [],
+          options: sanitizeOptions(defaultOptions),
+          generatedFiles: [],
+          fileHashes: {}
         };
       }
-    } catch {
+      throw error2;
+    }
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("Invalid vault state: expected a JSON object");
+    }
+    if (parsed.version !== 1) {
+      throw new Error(
+        `Unsupported vault state version: ${String(parsed.version)}`
+      );
+    }
+    if (!Array.isArray(parsed.conversations)) {
+      throw new Error("Invalid vault state: conversations must be an array");
+    }
+    const generatedFiles = Array.isArray(parsed.generatedFiles) ? parsed.generatedFiles.filter((p) => typeof p === "string").map(normalizeRelPath) : [];
+    const fileHashes = {};
+    if (parsed.fileHashes && typeof parsed.fileHashes === "object" && !Array.isArray(parsed.fileHashes)) {
+      for (const [k, v] of Object.entries(
+        parsed.fileHashes
+      )) {
+        if (typeof v === "string") {
+          fileHashes[normalizeRelPath(k)] = v;
+        }
+      }
     }
     return {
       version: 1,
-      conversations: [],
-      options: { ...defaultOptions }
+      conversations: parsed.conversations,
+      options: sanitizeOptions(
+        defaultOptions,
+        parsed.options && typeof parsed.options === "object" ? parsed.options : void 0
+      ),
+      generatedFiles,
+      fileHashes
     };
   }
   async saveState(state) {
     await this.ensure();
-    await fs.writeFile(
-      this.statePath(),
-      JSON.stringify(state, null, 2),
-      "utf-8"
-    );
+    const targetPath = this.statePath();
+    const tmpPath = `${targetPath}.tmp`;
+    await fs.writeFile(tmpPath, JSON.stringify(state, null, 2), "utf-8");
+    await fs.rename(tmpPath, targetPath);
   }
-  /**
-   * Regenerate every conversation note, topic note, and the MOC from the
-   * current state. Removes stale topic notes from previous regenerations.
-   */
-  async regenerate(state) {
+  async regenerateLocked(state, onlyConversationId) {
     await this.ensure();
-    const conversations = state.conversations.map((c) => ({
-      id: c.id,
-      title: c.title,
-      source: c.source,
-      createdAt: c.createdAt,
-      updatedAt: c.updatedAt,
-      messages: c.messages
-    }));
-    const files = buildVault(conversations, state.options);
-    const topicDir = join(this.root, state.options.topicFolder);
-    try {
-      const existing = await fs.readdir(topicDir);
-      for (const name of existing) {
-        if (name.endsWith(".md")) {
-          await fs.unlink(join(topicDir, name)).catch(() => {
-          });
+    const conversations = state.conversations.map(toConversation);
+    const plans = planConversations(conversations, state.options);
+    const planById = new Map(plans.map((p) => [p.conv.id, p]));
+    for (const record2 of state.conversations) {
+      const plan = planById.get(record2.id);
+      if (plan) {
+        record2.filename = plan.filename;
+      }
+    }
+    const allFiles = buildVault(conversations, state.options);
+    const desiredPaths = new Set(allFiles.map((f) => normalizeRelPath(f.path)));
+    const untouchedConvPaths = /* @__PURE__ */ new Set();
+    if (onlyConversationId) {
+      for (const plan of plans) {
+        if (plan.conv.id !== onlyConversationId) {
+          untouchedConvPaths.add(
+            normalizeRelPath(`${state.options.folder}/${plan.filename}.md`)
+          );
         }
       }
-    } catch {
     }
+    const prevGenerated = new Set(
+      (state.generatedFiles ?? []).map(normalizeRelPath)
+    );
+    const prevHashes = {};
+    for (const [k, v] of Object.entries(state.fileHashes ?? {})) {
+      prevHashes[normalizeRelPath(k)] = v;
+    }
+    const nextGenerated = /* @__PURE__ */ new Set();
+    const nextHashes = {};
+    const skipped = [];
     let written = 0;
-    for (const file of files) {
-      const fullPath = join(this.root, file.path);
-      await fs.mkdir(join(fullPath, ".."), { recursive: true });
+    let removed = 0;
+    for (const relPath of untouchedConvPaths) {
+      if (prevGenerated.has(relPath)) {
+        nextGenerated.add(relPath);
+        if (prevHashes[relPath]) {
+          nextHashes[relPath] = prevHashes[relPath];
+        }
+      }
+    }
+    for (const file of allFiles) {
+      const relPath = normalizeRelPath(file.path);
+      if (untouchedConvPaths.has(relPath)) {
+        continue;
+      }
+      const fullPath = this.resolveVaultPath(relPath);
+      const existingContent = await readFileIfExists(fullPath);
+      if (existingContent !== null) {
+        if (!prevGenerated.has(relPath)) {
+          skipped.push(relPath);
+          continue;
+        }
+        const expectedHash = prevHashes[relPath];
+        const diskHash = hashContent(existingContent);
+        if (!expectedHash || diskHash !== expectedHash) {
+          if (existingContent !== file.content) {
+            skipped.push(relPath);
+            nextGenerated.add(relPath);
+            if (expectedHash) {
+              nextHashes[relPath] = expectedHash;
+            }
+            continue;
+          }
+        }
+      }
+      await fs.mkdir(dirname(fullPath), { recursive: true });
       await fs.writeFile(fullPath, file.content, "utf-8");
+      nextGenerated.add(relPath);
+      nextHashes[relPath] = hashContent(file.content);
       written++;
     }
-    return { written };
+    for (const oldRelPath of prevGenerated) {
+      if (desiredPaths.has(oldRelPath)) {
+        continue;
+      }
+      const fullPath = this.resolveVaultPath(oldRelPath);
+      const existingContent = await readFileIfExists(fullPath);
+      if (existingContent === null) {
+        continue;
+      }
+      const expectedHash = prevHashes[oldRelPath];
+      const diskHash = hashContent(existingContent);
+      if (expectedHash && diskHash === expectedHash) {
+        await fs.unlink(fullPath);
+        removed++;
+      } else {
+        skipped.push(oldRelPath);
+      }
+    }
+    state.generatedFiles = [...nextGenerated].sort();
+    state.fileHashes = nextHashes;
+    return { written, removed, skipped };
   }
-  /**
-   * Save a single new conversation: stores it in state, regenerates all
-   * notes (so topic notes and MOC stay consistent), and returns the result.
-   */
-  async saveConversation(input) {
-    const state = await this.loadState();
-    const now = Date.now();
-    const id = randomId();
-    const conversation = {
-      id,
-      title: input.title.trim() || "Untitled brainstorm",
-      source: input.source ?? "generic",
-      model: input.model,
-      createdAt: now,
-      updatedAt: now,
-      messages: input.messages
-    };
-    const planFiles = buildVault([conversation], state.options);
-    const note = planFiles.find(
-      (f) => f.path.startsWith(`${state.options.folder}/`)
-    );
-    const filename = note ? note.path.replace(`${state.options.folder}/`, "").replace(/\.md$/, "") : `${fmtDate2(now)} ${sanitizeFilename(conversation.title)}`;
-    const topics = input.topics?.length ? input.topics : extractTopicsFromContent(planFiles);
-    state.conversations.push({
-      id,
-      filename,
-      title: conversation.title,
-      source: conversation.source,
-      topics,
-      createdAt: now,
-      updatedAt: now,
-      messages: input.messages
+  async regenerate(providedState) {
+    return this.runExclusive(async () => {
+      const state = providedState ?? await this.loadState();
+      const result = await this.regenerateLocked(state);
+      await this.saveState(state);
+      return result;
     });
-    await this.regenerate(state);
-    await this.saveState(state);
-    return {
-      filename,
-      topics,
-      vaultPath: join(state.options.folder, `${filename}.md`)
-    };
+  }
+  async saveConversation(input) {
+    return this.runExclusive(async () => {
+      const state = await this.loadState();
+      const now = Date.now();
+      const id = randomId();
+      const suppliedTopics = input.topics?.length ? sanitizeTopics(input.topics) : [];
+      const record2 = {
+        id,
+        filename: "",
+        title: input.title.trim() || "Untitled brainstorm",
+        source: input.source ?? "generic",
+        ...input.model ? { model: input.model } : {},
+        ...suppliedTopics.length ? { topics: suppliedTopics } : {},
+        createdAt: now,
+        updatedAt: now,
+        messages: input.messages
+      };
+      const candidateList = [...state.conversations, record2];
+      const plans = planConversations(
+        candidateList.map(toConversation),
+        state.options
+      );
+      const newPlan = plans.find((p) => p.conv.id === id);
+      if (!newPlan) {
+        throw new Error("Failed to plan new conversation filename");
+      }
+      const targetRelPath = normalizeRelPath(
+        `${state.options.folder}/${newPlan.filename}.md`
+      );
+      const prevGenerated = new Set(
+        (state.generatedFiles ?? []).map(normalizeRelPath)
+      );
+      const existingAtTarget = await readFileIfExists(
+        this.resolveVaultPath(targetRelPath)
+      );
+      if (existingAtTarget !== null && !prevGenerated.has(targetRelPath)) {
+        throw new Error(
+          `Refusing to overwrite existing untracked file "${targetRelPath}"`
+        );
+      }
+      record2.filename = newPlan.filename;
+      state.conversations.push(record2);
+      const sync = await this.regenerateLocked(state, id);
+      await this.saveState(state);
+      return {
+        filename: record2.filename,
+        topics: newPlan.topics,
+        vaultPath: targetRelPath,
+        skipped: sync.skipped
+      };
+    });
   }
   async appendToConversation(filename, messages) {
-    const state = await this.loadState();
-    const target = state.conversations.find(
-      (c) => c.filename === filename || c.filename === stripMd(filename)
-    );
-    if (!target) {
-      throw new Error(`No saved conversation matches filename "${filename}"`);
-    }
-    target.messages.push(...messages);
-    target.updatedAt = Date.now();
-    await this.regenerate(state);
-    await this.saveState(state);
-    return { filename: target.filename, messageCount: target.messages.length };
+    return this.runExclusive(async () => {
+      const state = await this.loadState();
+      const stripped = stripMd(filename);
+      const target = state.conversations.find(
+        (c) => c.filename === filename || c.filename === stripped
+      );
+      if (!target) {
+        throw new Error(`No saved conversation matches filename "${filename}"`);
+      }
+      target.messages.push(...messages);
+      target.updatedAt = Date.now();
+      const sync = await this.regenerateLocked(state, target.id);
+      await this.saveState(state);
+      return {
+        filename: target.filename,
+        messageCount: target.messages.length,
+        skipped: sync.skipped
+      };
+    });
   }
   async listConversations(limit = 50) {
     const state = await this.loadState();
-    return [...state.conversations].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit);
+    const plans = planConversations(
+      state.conversations.map(toConversation),
+      state.options
+    );
+    const topicsById = new Map(plans.map((p) => [p.conv.id, p.topics]));
+    return [...state.conversations].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit).map((c) => ({
+      ...c,
+      topics: topicsById.get(c.id) ?? []
+    }));
   }
   async readConversation(filename) {
     const state = await this.loadState();
     const fname = stripMd(filename);
-    const target = state.conversations.find((c) => c.filename === fname);
+    const target = state.conversations.find(
+      (c) => c.filename === filename || c.filename === fname
+    );
     if (!target) throw new Error(`Conversation "${filename}" not found`);
-    const path = join(this.root, state.options.folder, `${fname}.md`);
-    return await fs.readFile(path, "utf-8");
+    const fullPath = this.resolveVaultPath(
+      `${state.options.folder}/${target.filename}.md`
+    );
+    return await fs.readFile(fullPath, "utf-8");
   }
   async searchConversations(query, limit = 20) {
     const state = await this.loadState();
     const q = query.toLowerCase().trim();
     if (!q) return [];
-    const scored = state.conversations.map((c) => {
+    const plans = planConversations(
+      state.conversations.map(toConversation),
+      state.options
+    );
+    const scored = plans.map((plan) => {
+      const c = plan.conv;
       let score = 0;
-      const titleHit = c.title.toLowerCase().includes(q);
-      if (titleHit) score += 5;
-      const topicHit = c.topics.some((t) => t.toLowerCase().includes(q));
-      if (topicHit) score += 3;
+      if (c.title.toLowerCase().includes(q)) score += 5;
+      if (plan.topics.some((t) => t.toLowerCase().includes(q))) score += 3;
       let snippet = "";
       for (const m of c.messages) {
         const lc = m.content.toLowerCase();
@@ -18587,72 +18867,47 @@ var Vault = class {
           }
         }
       }
-      return { c, score, snippet };
+      return { plan, score, snippet };
     });
-    return scored.filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, limit).map(({ c, snippet, score }) => ({
-      filename: c.filename,
-      title: c.title,
-      topics: c.topics,
+    return scored.filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, limit).map(({ plan, snippet, score }) => ({
+      filename: plan.filename,
+      title: plan.conv.title,
+      topics: plan.topics,
       snippet,
       score
     }));
   }
   async listTopics() {
     const state = await this.loadState();
+    const plans = planConversations(
+      state.conversations.map(toConversation),
+      state.options
+    );
     const map = /* @__PURE__ */ new Map();
-    for (const c of state.conversations) {
-      for (const t of c.topics) {
+    for (const plan of plans) {
+      for (const t of plan.topics) {
         const key = t.toLowerCase();
         const entry = map.get(key) ?? { topic: t, conversations: [] };
-        entry.conversations.push(c.filename);
+        entry.conversations.push(plan.filename);
         map.set(key, entry);
       }
     }
-    return [...map.values()].map((e) => ({ topic: e.topic, count: e.conversations.length, conversations: e.conversations })).sort((a, b) => b.count - a.count);
+    return [...map.values()].map((e) => ({
+      topic: e.topic,
+      count: e.conversations.length,
+      conversations: e.conversations
+    })).sort((a, b) => b.count - a.count);
   }
   async updateOptions(partial2) {
-    const state = await this.loadState();
-    state.options = { ...state.options, ...partial2 };
-    await this.regenerate(state);
-    await this.saveState(state);
-    return state.options;
-  }
-  async getOptions() {
-    const state = await this.loadState();
-    return state.options;
+    return this.runExclusive(async () => {
+      const state = await this.loadState();
+      state.options = sanitizeOptions(state.options, partial2);
+      const sync = await this.regenerateLocked(state);
+      await this.saveState(state);
+      return { options: state.options, skipped: sync.skipped };
+    });
   }
 };
-function randomId() {
-  return Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
-}
-function pad2(n) {
-  return n.toString().padStart(2, "0");
-}
-function fmtDate2(ms) {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-}
-function stripMd(name) {
-  return name.replace(/\.md$/i, "");
-}
-function extractTopicsFromContent(files) {
-  const conv = files.find((f) => !f.path.startsWith("Topics/") && f.path.endsWith(".md") && f.path !== "AI Conversations Index.md");
-  if (!conv) return [];
-  const fmMatch = conv.content.match(/^---\n([\s\S]*?)\n---/);
-  if (!fmMatch) return [];
-  const body = fmMatch[1] ?? "";
-  const tagBlock = body.match(/tags:\n((?:\s+-\s+.+\n?)+)/);
-  if (!tagBlock) return [];
-  const lines = (tagBlock[1] ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
-  const topics = [];
-  for (const line of lines) {
-    const m = line.match(/topic\/(.+)$/);
-    if (m && m[1]) {
-      topics.push(m[1].replace(/-/g, " "));
-    }
-  }
-  return topics;
-}
 
 // src/index.ts
 var VAULT_PATH = process.env.OBSIDIAN_VAULT_PATH;
@@ -18779,12 +19034,12 @@ var tools = [
   },
   {
     name: "regenerate_vault",
-    description: "Rebuild every note, topic note, and the index from saved state. Use this after the user changes export preferences via update_options.",
+    description: "Rebuild every unmodified note, topic note, and the index from saved state. Files edited in Obsidian or not created by this server are left untouched.",
     inputSchema: { type: "object", properties: {} }
   },
   {
     name: "update_options",
-    description: "Change how notes are formatted (folder names, topic count, etc.) and regenerate the vault.",
+    description: "Change how notes are formatted (vault-relative folder names, topic count, etc.) and regenerate unmodified notes.",
     inputSchema: {
       type: "object",
       properties: {
@@ -18819,6 +19074,10 @@ function ok(text) {
 function err(text) {
   return { isError: true, content: [{ type: "text", text }] };
 }
+function formatSkipped(skipped) {
+  return skipped.length ? `
+Skipped modified or pre-existing files: ${skipped.join(", ")}` : "";
+}
 server.setRequestHandler(CallToolRequestSchema, async (req) => {
   const { name, arguments: args = {} } = req.params;
   try {
@@ -18834,17 +19093,20 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
         const result = await vault.saveConversation(parsed);
         return ok(
           `Saved to ${result.vaultPath}
-Topics: ${result.topics.length ? result.topics.join(", ") : "(none extracted)"}`
+Topics: ${result.topics.length ? result.topics.join(", ") : "(none extracted)"}${formatSkipped(result.skipped)}`
         );
       }
       case "append_to_brainstorm": {
         const parsed = external_exports.object({
-          filename: external_exports.string(),
+          filename: external_exports.string().min(1),
           messages: external_exports.array(messageSchema).min(1)
         }).parse(args);
-        const result = await vault.appendToConversation(parsed.filename, parsed.messages);
+        const result = await vault.appendToConversation(
+          parsed.filename,
+          parsed.messages
+        );
         return ok(
-          `Appended ${parsed.messages.length} message(s) to "${result.filename}". Total messages: ${result.messageCount}.`
+          `Appended ${parsed.messages.length} message(s) to "${result.filename}". Total messages: ${result.messageCount}.${formatSkipped(result.skipped)}`
         );
       }
       case "list_brainstorms": {
@@ -18864,7 +19126,10 @@ Topics: ${result.topics.length ? result.topics.join(", ") : "(none extracted)"}`
           query: external_exports.string().min(1),
           limit: external_exports.number().int().positive().optional()
         }).parse(args);
-        const matches = await vault.searchConversations(parsed.query, parsed.limit ?? 10);
+        const matches = await vault.searchConversations(
+          parsed.query,
+          parsed.limit ?? 10
+        );
         if (!matches.length) return ok(`No matches for "${parsed.query}".`);
         const out = matches.map(
           (m) => `- ${m.filename} (score ${m.score})
@@ -18875,7 +19140,7 @@ Topics: ${result.topics.length ? result.topics.join(", ") : "(none extracted)"}`
         return ok(out);
       }
       case "read_brainstorm": {
-        const parsed = external_exports.object({ filename: external_exports.string() }).parse(args);
+        const parsed = external_exports.object({ filename: external_exports.string().min(1) }).parse(args);
         const md = await vault.readConversation(parsed.filename);
         return ok(md);
       }
@@ -18886,23 +19151,26 @@ Topics: ${result.topics.length ? result.topics.join(", ") : "(none extracted)"}`
         return ok(out);
       }
       case "regenerate_vault": {
-        const state = await vault.loadState();
-        const r = await vault.regenerate(state);
-        return ok(`Regenerated ${r.written} files in vault.`);
+        const r = await vault.regenerate();
+        return ok(
+          `Regenerated ${r.written} files in vault.${formatSkipped(r.skipped)}`
+        );
       }
       case "update_options": {
         const parsed = external_exports.object({
-          folder: external_exports.string().optional(),
-          topicFolder: external_exports.string().optional(),
+          folder: external_exports.string().min(1).optional(),
+          topicFolder: external_exports.string().min(1).optional(),
           maxTopicsPerConversation: external_exports.number().int().positive().optional(),
           includeTopicNotes: external_exports.boolean().optional(),
           includeMOC: external_exports.boolean().optional(),
           includeSystemMessages: external_exports.boolean().optional(),
           collapseAssistantHeaders: external_exports.boolean().optional()
         }).parse(args);
-        const opts = await vault.updateOptions(parsed);
-        return ok(`Updated options:
-${JSON.stringify(opts, null, 2)}`);
+        const { options, skipped } = await vault.updateOptions(parsed);
+        return ok(
+          `Updated options:
+${JSON.stringify(options, null, 2)}${formatSkipped(skipped)}`
+        );
       }
       default:
         return err(`Unknown tool: ${name}`);

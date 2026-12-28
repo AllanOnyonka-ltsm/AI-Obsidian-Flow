@@ -1,8 +1,7 @@
 import type { Conversation, Message } from "./parsers";
-import { extractKeywords, toTag, toTitleCase } from "./topics";
+import { extractKeywords, sanitizeTopics, toTag, toTitleCase } from "./topics";
 
 export interface ExportOptions {
-  includeBacklinks: boolean;
   includeTopicNotes: boolean;
   includeMOC: boolean;
   folder: string;
@@ -14,7 +13,6 @@ export interface ExportOptions {
 }
 
 export const defaultOptions: ExportOptions = {
-  includeBacklinks: true,
   includeTopicNotes: true,
   includeMOC: true,
   folder: "Conversations",
@@ -41,8 +39,7 @@ function pad(n: number): string {
 }
 
 function fmtDate(ms?: number): string {
-  if (!ms || Number.isNaN(ms)) return new Date().toISOString().split("T")[0]!;
-  const d = new Date(ms);
+  const d = ms && !Number.isNaN(ms) ? new Date(ms) : new Date();
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
@@ -52,25 +49,31 @@ function fmtDateTime(ms?: number): string {
   return `${fmtDate(ms)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/**
- * Sanitize a filename to be safe for Obsidian / most filesystems.
- * Obsidian forbids: # ^ [ ] | \ / : ? "
- */
 export function sanitizeFilename(name: string): string {
   const cleaned = name
-    .replace(/[#^\[\]|\\\/:?"<>*]/g, " ")
+    .replace(/[#^\[\]|\\\/:?"<>*\x00-\x1f]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
   const truncated = cleaned.length > 80 ? cleaned.slice(0, 80).trim() : cleaned;
   return truncated || "Untitled";
 }
 
-function escapeYamlString(s: string): string {
-  if (s === "") return '""';
-  if (/[:#&*!|>%@`'"\n\r]/.test(s) || /^[-?]/.test(s)) {
-    return `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+export function linkAlias(title: string): string {
+  const cleaned = title
+    .replace(/[\[\]|\r\n]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned || "Untitled";
+}
+
+function formatYamlScalar(value: unknown): string {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return String(value);
   }
-  return s;
+  if (typeof value === "boolean") {
+    return String(value);
+  }
+  return JSON.stringify(String(value));
 }
 
 function buildFrontmatter(props: Record<string, unknown>): string {
@@ -81,10 +84,10 @@ function buildFrontmatter(props: Record<string, unknown>): string {
       if (value.length === 0) continue;
       lines.push(`${key}:`);
       for (const v of value) {
-        lines.push(`  - ${escapeYamlString(String(v))}`);
+        lines.push(`  - ${formatYamlScalar(v)}`);
       }
     } else {
-      lines.push(`${key}: ${escapeYamlString(String(value))}`);
+      lines.push(`${key}: ${formatYamlScalar(value)}`);
     }
   }
   lines.push("---", "");
@@ -114,13 +117,18 @@ function renderMessage(
 }
 
 function planFilenames(plans: ConversationPlan[]): void {
-  const used = new Map<string, number>();
+  const used = new Set<string>();
   for (const plan of plans) {
     const datePrefix = fmtDate(plan.conv.createdAt ?? plan.conv.updatedAt);
     const base = `${datePrefix} ${sanitizeFilename(plan.conv.title)}`;
-    const count = used.get(base) ?? 0;
-    used.set(base, count + 1);
-    plan.filename = count === 0 ? base : `${base} (${count + 1})`;
+    let candidate = base;
+    let suffix = 2;
+    while (used.has(candidate.toLowerCase())) {
+      candidate = `${base} (${suffix})`;
+      suffix++;
+    }
+    used.add(candidate.toLowerCase());
+    plan.filename = candidate;
   }
 }
 
@@ -128,11 +136,17 @@ export function planConversations(
   conversations: Conversation[],
   opts: ExportOptions,
 ): ConversationPlan[] {
-  const plans: ConversationPlan[] = conversations.map((conv) => ({
-    conv,
-    topics: extractKeywords(conv, opts.maxTopicsPerConversation),
-    filename: "",
-  }));
+  const plans: ConversationPlan[] = conversations.map((conv) => {
+    const supplied = conv.topics?.length ? sanitizeTopics(conv.topics) : [];
+    const topics = supplied.length
+      ? supplied
+      : extractKeywords(conv, opts.maxTopicsPerConversation);
+    return {
+      conv,
+      topics,
+      filename: "",
+    };
+  });
   planFilenames(plans);
   return plans;
 }
@@ -145,10 +159,16 @@ function buildConversationNote(
   const { conv, topics } = plan;
 
   const tags = ["ai-conversation", `source/${conv.source}`];
-  if (conv.model) tags.push(`model/${toTag(conv.model)}`);
+  if (conv.model) {
+    const modelTag = toTag(conv.model);
+    if (modelTag) tags.push(`model/${modelTag}`);
+  }
 
-  const linkedTopics = topics.map((t) => `[[${topicLinkTargets.get(toTag(t)) ?? toTitleCase(t)}]]`);
-  const aliasList = topics.slice(0, 3).map((t) => toTitleCase(t));
+  const validTopics = topics.filter((t) => Boolean(toTag(t) && toTitleCase(t).trim()));
+  const linkedTopics = validTopics.map(
+    (t) => `[[${topicLinkTargets.get(toTag(t)) ?? sanitizeFilename(toTitleCase(t))}]]`,
+  );
+  const aliasList = validTopics.slice(0, 3).map((t) => toTitleCase(t));
 
   const fm = buildFrontmatter({
     title: conv.title,
@@ -158,7 +178,7 @@ function buildConversationNote(
     updated: fmtDateTime(conv.updatedAt),
     message_count: conv.messages.length,
     aliases: aliasList,
-    tags: [...tags, ...topics.map((t) => `topic/${toTag(t)}`)],
+    tags: [...tags, ...validTopics.map((t) => `topic/${toTag(t)}`)],
   });
 
   const header = `# ${conv.title}\n`;
@@ -184,22 +204,23 @@ function buildConversationNote(
 
 function buildTopicNote(
   topic: string,
+  title: string,
   conversations: ConversationPlan[],
   opts: ExportOptions,
 ): string {
   const fm = buildFrontmatter({
-    title: toTitleCase(topic),
+    title,
     type: "topic",
-    aliases: [toTitleCase(topic), topic],
+    aliases: title === topic ? [title] : [title, topic],
     tags: ["topic", `topic/${toTag(topic)}`],
   });
 
-  const intro = `# ${toTitleCase(topic)}\n\nA topic that surfaced across ${conversations.length} AI conversation${conversations.length === 1 ? "" : "s"}.\n`;
+  const intro = `# ${title}\n\nA topic that surfaced across ${conversations.length} AI conversation${conversations.length === 1 ? "" : "s"}.\n`;
 
   const list = conversations
     .map(
       (p) =>
-        `- [[${opts.folder}/${p.filename}|${p.conv.title}]]${p.conv.createdAt ? `  · *${fmtDate(p.conv.createdAt)}*` : ""}`,
+        `- [[${opts.folder}/${p.filename}|${linkAlias(p.conv.title)}]]${p.conv.createdAt ? `  · *${fmtDate(p.conv.createdAt)}*` : ""}`,
     )
     .join("\n");
 
@@ -230,7 +251,7 @@ function buildMOC(plans: ConversationPlan[], opts: ExportOptions): string {
     );
     for (const p of sorted) {
       const dateStr = p.conv.createdAt ? `*${fmtDate(p.conv.createdAt)}* · ` : "";
-      body += `- ${dateStr}[[${opts.folder}/${p.filename}|${p.conv.title}]]\n`;
+      body += `- ${dateStr}[[${opts.folder}/${p.filename}|${linkAlias(p.conv.title)}]]\n`;
     }
   }
 
@@ -243,25 +264,37 @@ export function buildVault(
 ): ObsidianFile[] {
   const plans = planConversations(conversations, opts);
 
-  // Build topic -> conversations map
-  const topicMap = new Map<string, { topic: string; plans: ConversationPlan[] }>();
+  const topicMap = new Map<string, { topic: string; title: string; filename: string; plans: ConversationPlan[] }>();
+  const usedTopicNames = new Set<string>();
+
   for (const plan of plans) {
     for (const topic of plan.topics) {
       const tag = toTag(topic);
-      const entry = topicMap.get(tag) ?? { topic, plans: [] };
+      const rawTitle = toTitleCase(topic).trim();
+      if (!tag || !rawTitle) continue;
+      let entry = topicMap.get(tag);
+      if (!entry) {
+        const baseName = sanitizeFilename(rawTitle);
+        let filename = baseName;
+        let suffix = 2;
+        while (usedTopicNames.has(filename.toLowerCase())) {
+          filename = `${baseName} (${suffix})`;
+          suffix++;
+        }
+        usedTopicNames.add(filename.toLowerCase());
+        entry = { topic, title: rawTitle, filename, plans: [] };
+        topicMap.set(tag, entry);
+      }
       entry.plans.push(plan);
-      topicMap.set(tag, entry);
     }
   }
 
-  // Map topic-tag to its filename target so conversation notes link to the
-  // exact file path Obsidian will resolve.
   const topicLinkTargets = new Map<string, string>();
-  for (const [tag, { topic }] of topicMap) {
+  for (const [tag, { filename }] of topicMap) {
     if (opts.includeTopicNotes) {
-      topicLinkTargets.set(tag, `${opts.topicFolder}/${toTitleCase(topic)}`);
+      topicLinkTargets.set(tag, `${opts.topicFolder}/${filename}`);
     } else {
-      topicLinkTargets.set(tag, toTitleCase(topic));
+      topicLinkTargets.set(tag, filename);
     }
   }
 
@@ -275,20 +308,18 @@ export function buildVault(
   }
 
   if (opts.includeTopicNotes) {
-    for (const { topic, plans: linked } of topicMap.values()) {
-      // Only emit topic notes that link >=2 conversations or have a backlinkable
-      // unique value. Keeps the vault clean.
+    for (const { topic, title, filename, plans: linked } of topicMap.values()) {
       if (linked.length === 0) continue;
       files.push({
-        path: `${opts.topicFolder}/${toTitleCase(topic)}.md`,
-        content: buildTopicNote(topic, linked, opts),
+        path: `${opts.topicFolder}/${filename}.md`,
+        content: buildTopicNote(topic, title, linked, opts),
       });
     }
   }
 
   if (opts.includeMOC && plans.length) {
     files.push({
-      path: `AI Conversations Index.md`,
+      path: "AI Conversations Index.md",
       content: buildMOC(plans, opts),
     });
   }
