@@ -35,3 +35,8 @@ pnpm --filter @workspace/mcp-obsidian-server run build
 ```
 
 More detail on the workspace layout is in `replit.md`.
+
+## License
+
+Licensed under the MIT License (see [LICENSE](LICENSE)). Commit history includes contributions from `replit-agent`.
+
